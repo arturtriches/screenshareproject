@@ -27,6 +27,17 @@ def show_result(result):
         print(result["stderr"], end="")
     print(f"[codigo de saida: {result['codigo']}]")
 
+def show_info(info):
+    if not info["ok"]:
+        print(f"erro: {info['erro']}")
+        return
+    print(f"maquina : {info['maquina']} (usuario {info['usuario']})")
+    print(f"sistema : {info['so']} {info['versao']}, shell {info['shell']}")
+    print(f"cpu     : {info['cpu_nucleos']} nucleos, {info['cpu_pct']}% em uso")
+    print(f"memoria : {info['mem_total_gb']} GB, {info['mem_uso_pct']}% em uso")
+    for disk in info["discos"]:
+        print(f"disco   : {disk['ponto']} {disk['livre_gb']} GB livres de {disk['total_gb']} GB ({disk['uso_pct']}% usado)")
+
 def main():
     host = HOST
 
@@ -35,17 +46,23 @@ def main():
     print(f"conectou em {host}:{PORT}")
 
     try:
-        info = request(sock, "INFO", {})
+        info = request(sock, "SYSINFO", {})
         if info["ok"]:
             print(f"agente: {info['so']} {info['versao']} ({info['maquina']}), comandos vao pro {info['shell']}")
+        print("digite um comando do shell, 'info' pra ver o sistema do agente ou 'sair'")
         while True:
             try:
-                text = input("> ")
+                text = input("> ").strip()
             except EOFError:
                 break
+            if text == "":
+                continue
             if text == "sair":
                 break
-            show_result(request(sock, "EXEC", {"cmd": text}))
+            if text == "info":
+                show_info(request(sock, "SYSINFO", {}))
+            else:
+                show_result(request(sock, "EXEC", {"cmd": text}))
     except ConnectionError as e:
         print(f"perdeu conexao: {e}")
     except KeyboardInterrupt:
