@@ -1,6 +1,7 @@
-import getpass, platform, socket, subprocess
+import base64, getpass, os, platform, socket, stat, subprocess
+from datetime import datetime
 import psutil
-from protocol import send_message, recv_message
+from protocol import send_message, recv_message, file_sha256, CHUNK_SIZE
 
 HOST = "127.0.0.1"
 PORT = 5000
@@ -18,12 +19,20 @@ def build_shell_command(cmd):
     return ["sh", "-c", cmd]
 
 
-def run_shell(cmd):
+def resolve_path(args):
+    base = args.get("base") or os.getcwd()
+    return os.path.abspath(os.path.join(base, args.get("caminho", ".")))
+
+
+def run_shell(cmd, folder):
     if not cmd:
         return {"ok": False, "erro": "comando vazio"}
+    if not os.path.isdir(folder):
+        return {"ok": False, "erro": f"pasta nao existe: {folder}"}
     try:
         proc = subprocess.run(
             build_shell_command(cmd),
+            cwd=folder,
             capture_output=True,
             text=True, encoding="utf-8", errors="replace",
             timeout=EXEC_TIMEOUT,
@@ -66,7 +75,55 @@ def system_info():
         "mem_total_gb": round(mem.total / GB, 1),
         "mem_uso_pct": mem.percent,
         "discos": list_disks(),
+        "pasta": os.getcwd(),
     }
+
+
+def list_dir(path):
+    items = []
+    with os.scandir(path) as entries:
+        for entry in entries:
+            try:
+                info = entry.stat()
+                is_dir = entry.is_dir()
+            except OSError:
+                continue
+            items.append({
+                "nome": entry.name,
+                "tipo": "dir" if is_dir else "arquivo",
+                "tamanho": 0 if is_dir else info.st_size,
+                "modo": stat.filemode(info.st_mode),
+                "modificado": datetime.fromtimestamp(info.st_mtime).strftime("%Y-%m-%d %H:%M"),
+            })
+    items.sort(key=lambda item: (item["tipo"] != "dir", item["nome"].lower()))
+    return {"ok": True, "caminho": path, "itens": items}
+
+
+def file_info(path):
+    if not os.path.isfile(path):
+        return {"ok": False, "erro": f"nao e um arquivo: {path}"}
+    return {
+        "ok": True,
+        "nome": os.path.basename(path),
+        "tamanho": os.path.getsize(path),
+        "sha256": file_sha256(path),
+    }
+
+
+def read_chunk(path, offset):
+    with open(path, "rb") as f:
+        f.seek(offset)
+        data = f.read(CHUNK_SIZE)
+    return {"ok": True, "dados": base64.b64encode(data).decode("ascii")}
+
+
+def write_chunk(path, offset, encoded):
+    data = base64.b64decode(encoded)
+    mode = "xb" if offset == 0 else "r+b"
+    with open(path, mode) as f:
+        f.seek(offset)
+        f.write(data)
+    return {"ok": True, "caminho": path}
 
 
 def handle_command(command):
@@ -78,11 +135,21 @@ def handle_command(command):
             case "ECHO":
                 result = {"ok": True, "texto": args.get("texto", "")}
             case "EXEC":
-                result = run_shell(args.get("cmd", ""))
+                result = run_shell(args.get("cmd", ""), resolve_path(args))
             case "SYSINFO":
                 result = system_info()
+            case "LS":
+                result = list_dir(resolve_path(args))
+            case "FILEINFO":
+                result = file_info(resolve_path(args))
+            case "GET":
+                result = read_chunk(resolve_path(args), args.get("offset", 0))
+            case "PUT":
+                result = write_chunk(resolve_path(args), args.get("offset", 0), args.get("dados", ""))
             case _:
                 result = {"ok": False, "erro": f"acao desconhecida: {action}"}
+    except OSError as e:
+        result = {"ok": False, "erro": str(e)}
     except Exception as e:
         result = {"ok": False, "erro": f"falha interna: {e}"}
 
@@ -98,7 +165,8 @@ def serve_one_controller(conn, addr):
     try:
         while True:
             command = recv_message(conn)
-            print(f"recebeu: {command}")
+            shown_args = {k: v for k, v in command.get("args", {}).items() if k != "dados"}
+            print(f"recebeu: {command.get('acao')} {shown_args}")
             response = handle_command(command)
             send_message(conn, response)
     except (ConnectionError, ValueError) as e:
