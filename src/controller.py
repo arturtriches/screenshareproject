@@ -107,8 +107,62 @@ def upload(sock, folder, local_path):
     else:
         print("ATENCAO: sha256 nao confere, o arquivo chegou corrompido")
 
+def show_ok(result):
+    if not result["ok"]:
+        print(f"erro: {result['erro']}")
+    elif "x" in result:
+        print(f"ok, cursor em ({result['x']}, {result['y']})")
+    else:
+        print("ok")
+
+def mouse_command(sock, rest):
+    parts = rest.split()
+    absolute = True
+    if parts and parts[0] == "rel":
+        absolute = False
+        parts = parts[1:]
+    if len(parts) != 2:
+        print("uso: mouse <x> <y>  |  mouse rel <dx> <dy>")
+        return
+    try:
+        x, y = int(parts[0]), int(parts[1])
+    except ValueError:
+        print("erro: coordenadas precisam ser inteiras")
+        return
+    show_ok(request(sock, "MOUSE_MOVE", {"x": x, "y": y, "abs": absolute}))
+
+def click_command(sock, rest):
+    parts = rest.split()
+    button = "esq"
+    double = False
+    for part in parts:
+        if part in ("esq", "dir", "meio"):
+            button = part
+        elif part == "duplo":
+            double = True
+        else:
+            print("uso: clique [esq|dir|meio] [duplo]")
+            return
+    show_ok(request(sock, "MOUSE_CLICK", {"botao": button, "duplo": double}))
+
+def scroll_command(sock, rest):
+    parts = rest.split()
+    try:
+        dy = int(parts[0]) if parts else 0
+        dx = int(parts[1]) if len(parts) > 1 else 0
+    except ValueError:
+        print("uso: rolar <linhas> [horizontal]  (positivo = pra cima)")
+        return
+    show_ok(request(sock, "MOUSE_SCROLL", {"dx": dx, "dy": dy}))
+
+def key_command(sock, rest):
+    if not rest:
+        print("uso: tecla ctrl+c  |  tecla enter")
+        return
+    show_ok(request(sock, "KEY", {"combo": rest.lower().split("+")}))
+
 def main():
-    host = HOST
+    host = sys.argv[1] if len(sys.argv) > 1 else HOST
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.connect((host, PORT))
@@ -120,6 +174,8 @@ def main():
         if info["ok"]:
             print(f"agente: {info['so']} {info['versao']} ({info['maquina']}), comandos vao pro {info['shell']}")
         print("comandos: ls [pasta], cd <pasta>, get <arquivo>, put <arquivo>, info, sair")
+        print("entrada : mouse <x> <y>, mouse rel <dx> <dy>, clique [esq|dir|meio] [duplo],")
+        print("          rolar <n>, digitar <texto>, tecla <combo ex: ctrl+c>")
         print("qualquer outra coisa e executada no shell do agente")
         while True:
             try:
@@ -129,8 +185,8 @@ def main():
             if text == "":
                 continue
 
-            name, _, rest = text.partition(" ")
-            rest = rest.strip().strip('"')
+            name, _, raw_rest = text.partition(" ")
+            rest = raw_rest.strip().strip('"')
 
             match name:
                 case "sair":
@@ -149,6 +205,16 @@ def main():
                     download(sock, folder, rest)
                 case "put":
                     upload(sock, folder, rest)
+                case "mouse":
+                    mouse_command(sock, rest)
+                case "clique":
+                    click_command(sock, rest)
+                case "rolar":
+                    scroll_command(sock, rest)
+                case "digitar":
+                    show_ok(request(sock, "KEY", {"texto": raw_rest}))
+                case "tecla":
+                    key_command(sock, rest)
                 case _:
                     show_result(request(sock, "EXEC", {"cmd": text, "base": folder}))
     except ConnectionError as e:

@@ -1,6 +1,8 @@
-import base64, getpass, os, platform, socket, stat, subprocess
+import base64, getpass, os, platform, signal, socket, stat, subprocess, sys, threading
 from datetime import datetime
 import psutil
+import input_control
+from indicator import Indicator
 from protocol import send_message, recv_message, file_sha256, CHUNK_SIZE
 
 HOST = "127.0.0.1"
@@ -9,6 +11,7 @@ EXEC_TIMEOUT = 30
 GB = 1024 ** 3
 
 IS_WINDOWS = platform.system() == "Windows"
+sys.stdout.reconfigure(line_buffering=True, errors="replace")
 SHELL_NAME = "pwsh" if IS_WINDOWS else "sh"
 
 
@@ -146,8 +149,23 @@ def handle_command(command):
                 result = read_chunk(resolve_path(args), args.get("offset", 0))
             case "PUT":
                 result = write_chunk(resolve_path(args), args.get("offset", 0), args.get("dados", ""))
+            case "MOUSE_MOVE":
+                result = input_control.mouse_move(args["x"], args["y"], args.get("abs", True))
+            case "MOUSE_CLICK":
+                result = input_control.mouse_click(args.get("botao", "esq"), args.get("duplo", False))
+            case "MOUSE_SCROLL":
+                result = input_control.mouse_scroll(args.get("dx", 0), args.get("dy", 0))
+            case "KEY":
+                if "combo" in args:
+                    result = input_control.key_combo(args["combo"])
+                else:
+                    result = input_control.key_text(args.get("texto", ""))
             case _:
                 result = {"ok": False, "erro": f"acao desconhecida: {action}"}
+    except KeyError as e:
+        result = {"ok": False, "erro": f"argumento faltando: {e}"}
+    except (TypeError, ValueError) as e:
+        result = {"ok": False, "erro": f"argumento invalido: {e}"}
     except OSError as e:
         result = {"ok": False, "erro": str(e)}
     except Exception as e:
@@ -160,37 +178,62 @@ def handle_command(command):
         "resultado": result,
     }
 
-def serve_one_controller(conn, addr):
-    print(f"*** ESSA MAQUINA ESTA SENDO CONTROLADA POR {addr[0]}:{addr[1]} ***")
+def serve_one_controller(conn, addr, indicator):
+    indicator.set_controlled(f"{addr[0]}:{addr[1]}")
     try:
         while True:
             command = recv_message(conn)
+            if not isinstance(command, dict):
+                raise ValueError("mensagem nao e um objeto JSON")
             shown_args = {k: v for k, v in command.get("args", {}).items() if k != "dados"}
             print(f"recebeu: {command.get('acao')} {shown_args}")
             response = handle_command(command)
             send_message(conn, response)
-    except (ConnectionError, ValueError) as e:
+    except (ConnectionError, OSError, ValueError) as e:
         print(f"sessao finalizada: {e}")
     finally:
         conn.close()
 
+
+def serve_forever(server, indicator, stop_event):
+    try:
+        while not stop_event.is_set():
+            try:
+                conn, addr = server.accept()
+            except socket.timeout:
+                continue
+            serve_one_controller(conn, addr, indicator)
+            indicator.set_waiting(f"aguardando controlador na porta {PORT}")
+    except OSError as e:
+        if not stop_event.is_set():
+            print(f"erro no servidor: {e}")
+    finally:
+        stop_event.set()
+
+
 def main():
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-
     server.bind((HOST, PORT))
     server.listen()
+    server.settimeout(0.5)
     print(f"escutando na porta {PORT} (Ctrl+C pra sair)")
 
+    stop_event = threading.Event()
+    signal.signal(signal.SIGINT, lambda *_: stop_event.set())
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, lambda *_: stop_event.set())
+    indicator = Indicator(PORT)
+
+    network = threading.Thread(target=serve_forever, args=(server, indicator, stop_event), daemon=True)
+    network.start()
     try:
-        while True:
-            conn, addr = server.accept()
-            serve_one_controller(conn, addr)
-            print("esperando proximo controlador")
-    except KeyboardInterrupt:
-        print("parou")
+        indicator.run(stop_event)
     finally:
+        stop_event.set()
         server.close()
+        print("parou")
+
 
 if __name__ == "__main__":
     main()
