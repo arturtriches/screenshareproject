@@ -8,7 +8,7 @@ POLL_MS = 200
 class Indicator:
     def __init__(self, port, fingerprint, on_kill):
         self.waiting_text = f"agente escutando na porta {port}"
-        # (texto, controlada?) -- trocado de uma vez so, entao a thread de rede pode escrever sem lock
+
         self.status = (self.waiting_text, False)
         self.fingerprint = fingerprint
         self.on_kill = on_kill
@@ -23,7 +23,7 @@ class Indicator:
         print(f"*** ESTA MAQUINA ESTA SOB CONTROLE REMOTO -- {text} ***")
 
     def close_requested(self):
-        # o X so fecha (e encerra o agente) quando ninguem esta controlando
+
         if not self.status[1]:
             self.on_kill()
 
@@ -67,7 +67,7 @@ class Indicator:
                 widget.config(bg=bg)
                 if widget is not root and widget is not frame:
                     widget.config(fg=fg)
-            # o tamanho muda com o texto: recentraliza no topo da tela
+
             root.update_idletasks()
             root.geometry(f"+{(root.winfo_screenwidth() - root.winfo_reqwidth()) // 2}+10")
 

@@ -4,7 +4,7 @@ HEADER_SIZE = 4
 CHUNK_SIZE = 256 * 1024
 MAX_MESSAGE = 64 * 1024 * 1024
 PORT = 5000
-QUIET_ACTIONS = {"SCREENSHOT", "MOUSE_MOVE"}  # acoes frequentes demais pra ir pro log
+QUIET_ACTIONS = {"SCREENSHOT", "MOUSE_MOVE"}
 
 
 def send_message(sock, message):
