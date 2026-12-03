@@ -48,11 +48,23 @@ def mouse_move(x, y, absolute=True):
     return {"ok": True, **current_position()}
 
 
+def get_button(name):
+    if name not in BUTTONS:
+        raise ValueError(f"botao invalido: {name} (use esq, dir ou meio)")
+    return BUTTONS[name]
+
+
 def mouse_click(button_name="esq", double=False):
-    button = BUTTONS.get(button_name)
-    if button is None:
-        return {"ok": False, "erro": f"botao invalido: {button_name} (use esq, dir ou meio)"}
-    mouse.click(button, 2 if double else 1)
+    mouse.click(get_button(button_name), 2 if double else 1)
+    return {"ok": True, **current_position()}
+
+
+def mouse_button(button_name="esq", down=True):
+    button = get_button(button_name)
+    if down:
+        mouse.press(button)
+    else:
+        mouse.release(button)
     return {"ok": True, **current_position()}
 
 
@@ -71,13 +83,9 @@ def key_text(text):
 def key_combo(names):
     if not names:
         return {"ok": False, "erro": "combinacao vazia"}
-    keys = [parse_key(name) for name in names]
-    pressed = []
-    try:
-        for key in keys:
-            keyboard.press(key)
-            pressed.append(key)
-    finally:
-        for key in reversed(pressed):
-            keyboard.release(key)
+    keys = [parse_key(name) for name in names]  # valida tudo antes de apertar qualquer tecla
+    for key in keys:
+        keyboard.press(key)
+    for key in reversed(keys):
+        keyboard.release(key)
     return {"ok": True}

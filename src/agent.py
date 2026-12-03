@@ -4,7 +4,7 @@ import psutil
 from pynput import keyboard
 import input_control, screen
 from indicator import Indicator
-from protocol import (send_message, recv_message, file_sha256, CHUNK_SIZE, PORT,
+from protocol import (send_message, recv_message, file_sha256, CHUNK_SIZE, PORT, QUIET_ACTIONS,
                       new_nonce, check_proof, cert_fingerprint, setup_log)
 from tls_cert import ensure_certificate
 
@@ -14,10 +14,9 @@ AUTH_TIMEOUT = 10
 AUTH_FAIL_DELAY = 2
 MIN_SECRET = 8
 KILL_SWITCH = "<ctrl>+<shift>+<f12>"
-QUIET_ACTIONS = {"SCREENSHOT"}
+GB = 1024 ** 3
 
 log = setup_log("agent")
-GB = 1024 ** 3
 
 IS_WINDOWS = platform.system() == "Windows"
 sys.stdout.reconfigure(line_buffering=True, errors="replace")
@@ -144,8 +143,6 @@ def handle_command(command):
 
     try:
         match action:
-            case "ECHO":
-                result = {"ok": True, "texto": args.get("texto", "")}
             case "EXEC":
                 result = run_shell(args.get("cmd", ""), resolve_path(args))
             case "SYSINFO":
@@ -162,6 +159,8 @@ def handle_command(command):
                 result = input_control.mouse_move(args["x"], args["y"], args.get("abs", True))
             case "MOUSE_CLICK":
                 result = input_control.mouse_click(args.get("botao", "esq"), args.get("duplo", False))
+            case "MOUSE_BUTTON":
+                result = input_control.mouse_button(args.get("botao", "esq"), args.get("pressionado", True))
             case "MOUSE_SCROLL":
                 result = input_control.mouse_scroll(args.get("dx", 0), args.get("dy", 0))
             case "SCREENSHOT":
@@ -176,19 +175,11 @@ def handle_command(command):
                 result = {"ok": False, "erro": f"acao desconhecida: {action}"}
     except KeyError as e:
         result = {"ok": False, "erro": f"argumento faltando: {e}"}
-    except (TypeError, ValueError) as e:
-        result = {"ok": False, "erro": f"argumento invalido: {e}"}
-    except OSError as e:
-        result = {"ok": False, "erro": str(e)}
     except Exception as e:
-        result = {"ok": False, "erro": f"falha interna: {e}"}
+        result = {"ok": False, "erro": str(e)}
 
-    return {
-        "id": command.get("id"),
-        "tipo": "resposta",
-        "acao": action,
-        "resultado": result,
-    }
+    return {"id": command.get("id"), "tipo": "resposta", "acao": action, "resultado": result}
+
 
 def record(text, console=True):
     log.info(text)
@@ -200,11 +191,9 @@ def authenticate(conn, origin, secret):
     nonce = new_nonce()
     send_message(conn, {"id": str(uuid.uuid4()), "tipo": "evento", "acao": "AUTH_DESAFIO", "args": {"nonce": nonce}})
     reply = recv_message(conn)
-    args = reply.get("args") if isinstance(reply, dict) else None
-    ok = isinstance(args, dict) and reply.get("acao") == "AUTH" and check_proof(secret, nonce, args.get("hmac", ""))
+    ok = reply.get("acao") == "AUTH" and check_proof(secret, nonce, reply.get("args", {}).get("hmac", ""))
     result = {"ok": True} if ok else {"ok": False, "erro": "autenticacao recusada"}
-    send_message(conn, {"id": reply.get("id") if isinstance(reply, dict) else None,
-                        "tipo": "resposta", "acao": "AUTH", "resultado": result})
+    send_message(conn, {"id": reply.get("id"), "tipo": "resposta", "acao": "AUTH", "resultado": result})
     record(f"[{origin}] autenticacao {'aceita' if ok else 'RECUSADA'}")
     if not ok:
         time.sleep(AUTH_FAIL_DELAY)
@@ -225,13 +214,11 @@ def serve_one_controller(raw_conn, addr, indicator, tls_context, secret):
         indicator.set_controlled(origin)
         while True:
             command = recv_message(conn)
-            if not isinstance(command, dict) or not isinstance(command.get("args", {}), dict):
-                raise ValueError("mensagem fora do formato do protocolo")
             action = command.get("acao")
             shown_args = {k: v for k, v in command.get("args", {}).items() if k != "dados"}
             record(f"[{origin}] {action} {shown_args}", console=action not in QUIET_ACTIONS)
             send_message(conn, handle_command(command))
-    except (ConnectionError, OSError, ValueError) as e:
+    except Exception as e:  # conexao caiu ou mensagem invalida: encerra so esta sessao
         record(f"[{origin}] sessao finalizada: {e}")
     finally:
         conn.close()
@@ -275,7 +262,7 @@ def main():
     server.listen()
     server.settimeout(0.5)
     record(f"agente iniciado, escutando em {HOST}:{PORT} (TLS, impressao digital {fingerprint})")
-    print(f"kill switch: Ctrl+Shift+F12, botao na janela de aviso ou Ctrl+C aqui")
+    print("kill switch: Ctrl+Shift+F12, botao na janela de aviso ou Ctrl+C aqui")
 
     stop_event = threading.Event()
 
@@ -285,8 +272,6 @@ def main():
         stop_event.set()
 
     signal.signal(signal.SIGINT, lambda *_: kill_switch("Ctrl+C"))
-    if hasattr(signal, "SIGBREAK"):
-        signal.signal(signal.SIGBREAK, lambda *_: kill_switch("Ctrl+Break"))
     hotkey = keyboard.GlobalHotKeys({KILL_SWITCH: lambda: kill_switch("Ctrl+Shift+F12")})
     hotkey.start()
     indicator = Indicator(PORT, fingerprint, lambda: kill_switch("botao da janela"))

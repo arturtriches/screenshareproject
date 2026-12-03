@@ -1,2 +1,8 @@
-psutil
-pynput
+# instalar com: pip install -r requirements.txt   (Python 3.10+)
+# tkinter vem com o Python no Windows; no Linux: sudo apt install python3-tk
+
+psutil>=5.9         # info do sistema (CPU, memoria, discos) - agente
+pynput>=1.7         # controle de mouse/teclado e kill switch - agente
+mss>=9.0            # captura de tela - agente
+pillow>=9.1         # comprime a tela (agente) e mostra a imagem (controlador)
+cryptography>=3.1   # gera o certificado TLS autoassinado - agente

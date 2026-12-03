@@ -32,6 +32,7 @@ class App:
         self.view = None
         self.canvas_size = (960, 600)
         self.fps = 0.0
+        self.streaming = True
 
         root.title("Controlador -- Trabalho de SO")
         root.configure(bg=BG)
@@ -42,6 +43,7 @@ class App:
         threading.Thread(target=self._screen_loop, daemon=True).start()
         root.protocol("WM_DELETE_WINDOW", self.quit)
         self._pump()
+        self._refresh_loop()
 
     def _build(self, host):
         bar = tk.Frame(self.root, bg=BG, pady=6, padx=8)
@@ -61,7 +63,6 @@ class App:
         self.agent_combo.pack(side="left", padx=4)
         self.agent_combo.bind("<<ComboboxSelected>>", lambda e: self.select(self.agent_combo.get()))
         tk.Button(bar, text="Desconectar", command=lambda: self.drop(self.active, "desconectado pelo operador")).pack(side="left", padx=4)
-        self.streaming = True
         stream_var = tk.BooleanVar(value=True)
         tk.Checkbutton(bar, text="transmitir tela", variable=stream_var, bg=BG, fg=FG,
                        command=lambda: setattr(self, "streaming", stream_var.get()),
@@ -76,8 +77,9 @@ class App:
                                 highlightcolor=ACCENT, cursor="crosshair")
         self.canvas.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         self.canvas.bind("<Configure>", lambda e: setattr(self, "canvas_size", (e.width, e.height)))
-        self.canvas.bind("<Button-1>", lambda e: self.click(e, "esq"))
-        self.canvas.bind("<Double-Button-1>", lambda e: self.click(e, "esq"))
+        self.canvas.bind("<Button-1>", lambda e: self.left(e, True))
+        self.canvas.bind("<B1-Motion>", self.drag)
+        self.canvas.bind("<ButtonRelease-1>", lambda e: self.left(e, False))
         self.canvas.bind("<Button-2>", lambda e: self.click(e, "meio"))
         self.canvas.bind("<Button-3>", lambda e: self.click(e, "dir"))
         self.canvas.bind("<MouseWheel>", self.scroll)
@@ -185,6 +187,25 @@ class App:
             self.send_input(lambda s: (s.request("MOUSE_MOVE", {"x": point[0], "y": point[1], "abs": True}),
                                        s.request("MOUSE_CLICK", {"botao": button, "duplo": False})))
 
+    def left(self, event, down):
+        # botao esquerdo: pressiona/solta de verdade, entao arrastar funciona
+        self.canvas.focus_set()
+        point = self.to_remote(event)
+        if down and point is None:
+            return  # clicou fora da imagem; soltar sempre vai, pra o botao nao ficar preso
+
+        def act(s):
+            if point:
+                s.request("MOUSE_MOVE", {"x": point[0], "y": point[1], "abs": True})
+            s.request("MOUSE_BUTTON", {"botao": "esq", "pressionado": down})
+        self.send_input(act)
+
+    def drag(self, event):
+        point = self.to_remote(event)
+        # so manda se a fila estiver vazia, senao os movimentos se acumulam e o arrasto atrasa
+        if point and self.tasks.empty():
+            self.send_input(lambda s: s.request("MOUSE_MOVE", {"x": point[0], "y": point[1], "abs": True}))
+
     def scroll(self, event):
         steps = 1 if event.delta > 0 else -1
         self.send_input(lambda s: s.request("MOUSE_SCROLL", {"dx": 0, "dy": steps}))
@@ -250,9 +271,11 @@ class App:
             self.canvas.delete("all")
             self.canvas.create_image(ox, oy, image=self.photo, anchor="nw")
             self.view = (ox, oy, image.width, image.height, meta)
-        if int(time.time() * 10) % 10 == 0:
-            self.refresh_panels()
         self.root.after(30, self._pump)
+
+    def _refresh_loop(self):
+        self.refresh_panels()
+        self.root.after(1000, self._refresh_loop)
 
     def refresh_panels(self):
         names = list(self.sessions)

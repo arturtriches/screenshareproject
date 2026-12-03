@@ -1,9 +1,8 @@
 import hashlib, json, os, socket, ssl, threading, time
 from protocol import (send_message, recv_message, make_command, auth_proof, cert_fingerprint,
-                      setup_log, PORT)
+                      setup_log, PORT, QUIET_ACTIONS)
 
 log = setup_log("controller")
-QUIET_ACTIONS = {"SCREENSHOT"}
 KNOWN_AGENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "known_agents.json")
 
 

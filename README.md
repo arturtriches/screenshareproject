@@ -40,7 +40,7 @@ trocar entre eles na lista "Agente ativo".
 
 | Area | O que faz |
 |---|---|
-| Tela | imagem ao vivo do agente (~10 fps em LAN). Clique esquerdo/direito/meio e roda do mouse vao pro agente; clique na tela e digite pra mandar teclas (Ctrl+letra vira combinacao) |
+| Tela | imagem ao vivo do agente (~10 fps em LAN). Clique esquerdo/direito/meio, arrastar (botao esquerdo segurado, via MOUSE_BUTTON) e roda do mouse vao pro agente; clique na tela e digite pra mandar teclas (Ctrl+letra vira combinacao) |
 | Seguranca | agente, versao TLS e cifra, impressao digital do certificado, pinning, autenticacao, fps |
 | Bash | os comandos da tabela abaixo; saida do shell do agente |
 
