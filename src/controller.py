@@ -189,19 +189,19 @@ class App:
         self.canvas.focus_set()
         point = self.to_remote(event)
         if point:
-            self.send_input(lambda s: (s.request("MOUSE_MOVE", {"x": point[0], "y": point[1], "abs": True}),
+            self.send_input(lambda s: (s.request("MOUSE_MOVE", {"x": point[0], "y": point[1]}),
                                        s.request("MOUSE_CLICK", {"botao": button, "duplo": False})))
 
     def left(self, event, down):
-        # botao esquerdo: pressiona/solta de verdade, entao arrastar funciona
+
         self.canvas.focus_set()
         point = self.to_remote(event)
         if down and point is None:
-            return  # clicou fora da imagem; soltar sempre vai, pra o botao nao ficar preso
+            return
 
         def act(s):
             if point:
-                s.request("MOUSE_MOVE", {"x": point[0], "y": point[1], "abs": True})
+                s.request("MOUSE_MOVE", {"x": point[0], "y": point[1]})
             s.request("MOUSE_BUTTON", {"botao": "esq", "pressionado": down})
         self.send_input(act)
 
@@ -209,7 +209,7 @@ class App:
         point = self.to_remote(event)
         if point is None:
             return
-        # agrupa os movimentos: so um MOUSE_MOVE na fila por vez, sempre com a posicao mais recente
+
         with self.move_lock:
             queued = self.pending_move is not None
             self.pending_move = point
@@ -220,7 +220,7 @@ class App:
         with self.move_lock:
             point, self.pending_move = self.pending_move, None
         if point:
-            session.request("MOUSE_MOVE", {"x": point[0], "y": point[1], "abs": True})
+            session.request("MOUSE_MOVE", {"x": point[0], "y": point[1]})
 
     def scroll(self, event):
         steps = 1 if event.delta > 0 else -1

@@ -70,12 +70,8 @@ def current_position():
     return {"x": int(x), "y": int(y)}
 
 
-def mouse_move(x, y, absolute=True):
-    x, y = int(x), int(y)
-    if absolute:
-        _set_position(x, y)
-    else:
-        mouse.move(x, y)
+def mouse_move(x, y):
+    _set_position(int(x), int(y))
     return {"ok": True, **current_position()}
 
 

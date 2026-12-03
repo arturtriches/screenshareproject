@@ -12,7 +12,7 @@ HOST = "0.0.0.0"
 EXEC_TIMEOUT = 30
 AUTH_TIMEOUT = 10
 AUTH_FAIL_DELAY = 2
-MIN_SECRET = 8
+MIN_SECRET = 6
 KILL_SWITCH = "<ctrl>+<shift>+<f12>"
 GB = 1024 ** 3
 
@@ -156,7 +156,7 @@ def handle_command(command):
             case "PUT":
                 result = write_chunk(resolve_path(args), args.get("offset", 0), args.get("dados", ""))
             case "MOUSE_MOVE":
-                result = input_control.mouse_move(args["x"], args["y"], args.get("abs", True))
+                result = input_control.mouse_move(args["x"], args["y"])
             case "MOUSE_CLICK":
                 result = input_control.mouse_click(args.get("botao", "esq"), args.get("duplo", False))
             case "MOUSE_BUTTON":

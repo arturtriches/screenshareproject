@@ -62,8 +62,6 @@ trocar entre eles na lista "Agente ativo".
 | `info` | SYSINFO | SO, usuario, hostname, CPU, memoria, discos |
 | `ls [pasta]` / `cd <pasta>` | LS | lista/navega diretorios do agente |
 | `get <arquivo>` / `put <arquivo>` | FILEINFO, GET, PUT | transfere arquivo em blocos de 256 KiB com SHA-256 |
-| `mouse <x> <y>` | MOUSE_MOVE `abs:true` | posiciona o cursor (absoluto) |
-| `mouse rel <dx> <dy>` | MOUSE_MOVE `abs:false` | move o cursor (relativo) |
 | `clique [esq\|dir\|meio] [duplo]` | MOUSE_CLICK | clique simples ou duplo |
 | `rolar <n> [h]` | MOUSE_SCROLL | rolagem vertical (e horizontal) |
 | `digitar <texto>` | KEY `texto` | digita o texto |
@@ -77,7 +75,7 @@ trocar entre eles na lista "Agente ativo".
 
 ```
 [ 4 bytes big-endian: tamanho N ][ N bytes: JSON UTF-8 ]
-{"id": "<uuid>", "tipo": "comando", "acao": "MOUSE_MOVE", "args": {"x": 840, "y": 410, "abs": true}}
+{"id": "<uuid>", "tipo": "comando", "acao": "MOUSE_MOVE", "args": {"x": 840, "y": 410}}
 {"id": "<mesmo uuid>", "tipo": "resposta", "acao": "MOUSE_MOVE", "resultado": {"ok": true, "x": 840, "y": 410}}
 ```
 

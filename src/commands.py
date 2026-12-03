@@ -4,7 +4,7 @@ from protocol import file_sha256, CHUNK_SIZE
 DOWNLOAD_FOLDER = "downloads"
 
 HELP = """comandos: ls [pasta], cd <pasta>, get <arquivo>, put <arquivo>, info, print, ajuda, sair
-entrada : mouse <x> <y>, mouse rel <dx> <dy>, clique [esq|dir|meio] [duplo],
+entrada : clique [esq|dir|meio] [duplo],
           rolar <n>, digitar <texto>, tecla <combo ex: ctrl+c>
 qualquer outra coisa e executada no shell do agente"""
 
@@ -127,23 +127,6 @@ def save_screenshot(s, out):
     out(f"captura salva em {os.path.abspath(path)}")
 
 
-def mouse_command(s, rest, out):
-    parts = rest.split()
-    absolute = True
-    if parts and parts[0] == "rel":
-        absolute = False
-        parts = parts[1:]
-    if len(parts) != 2:
-        out("uso: mouse <x> <y>  |  mouse rel <dx> <dy>")
-        return
-    try:
-        x, y = int(parts[0]), int(parts[1])
-    except ValueError:
-        out("erro: coordenadas precisam ser inteiras")
-        return
-    show_ok(s.request("MOUSE_MOVE", {"x": x, "y": y, "abs": absolute}), out)
-
-
 def click_command(s, rest, out):
     button = "esq"
     double = False
@@ -194,8 +177,6 @@ def run(s, text, out):
             upload(s, rest, out)
         case "print":
             save_screenshot(s, out)
-        case "mouse":
-            mouse_command(s, rest, out)
         case "clique":
             click_command(s, rest, out)
         case "rolar":
