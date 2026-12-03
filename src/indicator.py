@@ -5,15 +5,14 @@ POLL_MS = 200
 
 
 class Indicator:
-    """Aviso visivel na tela do agente. A janela fica sempre por cima e nao pode ser fechada
-    nem minimizada; o agente so encerra pelo terminal (Ctrl+C).
-    Sem interface grafica, o aviso cai pro console."""
 
-    def __init__(self, port):
+    def __init__(self, port, fingerprint, on_kill):
         self._lock = threading.Lock()
         self._status = f"aguardando controlador na porta {port}"
         self._controlled = False
         self._root = None
+        self._fingerprint = fingerprint
+        self._on_kill = on_kill
 
     def set_waiting(self, text):
         with self._lock:
@@ -29,7 +28,6 @@ class Indicator:
         print(f"*** ESTA MAQUINA ESTA SOB CONTROLE REMOTO -- {text} ***")
 
     def run(self, stop_event):
-        """Roda na thread principal ate stop_event ser setado."""
         try:
             import tkinter as tk
             self._root = tk.Tk()
@@ -50,8 +48,11 @@ class Indicator:
         headline.pack()
         status = tk.Label(frame, font=("Segoe UI", 11))
         status.pack(pady=(4, 0))
-        hint = tk.Label(frame, text="encerrar: Ctrl+C no terminal do agente", font=("Segoe UI", 9))
+        hint = tk.Label(frame, text=f"TLS {self._fingerprint}   |   encerrar: Ctrl+Shift+F12",
+                        font=("Segoe UI", 9))
         hint.pack(pady=(4, 0))
+        tk.Button(frame, text="ENCERRAR AGENTE (kill switch)", command=self._on_kill,
+                  font=("Segoe UI", 9, "bold")).pack(pady=(6, 0))
         widgets = [root, frame, headline, status, hint]
 
         root.update_idletasks()

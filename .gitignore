@@ -1,2 +1,6 @@
 __pycache__/
 downloads/
+
+*.log
+certs/
+known_agents.json

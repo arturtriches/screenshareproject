@@ -16,24 +16,44 @@ no Linux: `sudo apt install python3-tk`).
 
 ## Execucao
 
-Na maquina administrada (inicio manual, aparece a janela de aviso):
+Na maquina administrada (inicio manual; pede o segredo da sessao e mostra a janela de aviso):
 
 ```
 cd src
-python agent.py
+python agent.py              # ou defina SO_SEGREDO antes, pra nao digitar
 ```
+
+Na primeira execucao o agente gera um certificado TLS autoassinado em `src/certs/`. A janela
+de aviso mostra a impressao digital (SHA-256) dele. No Windows, aceite o aviso do firewall pra
+liberar a porta 5000.
 
 Na maquina do operador:
 
 ```
 cd src
-python controller.py [endereco-do-agente]   # padrao 127.0.0.1
+python controller.py [endereco-do-agente]           # interface grafica
+python controller.py [endereco-do-agente] --texto   # plano B: so terminal
 ```
 
-Para encerrar o agente: Ctrl+C no terminal dele.
+Na interface: digite endereco e segredo, clique **Conectar**. Pode conectar varios agentes e
+trocar entre eles na lista "Agente ativo".
 
-> O agente escuta apenas em `127.0.0.1` ate a fase 5 (autenticacao + TLS) estar pronta.
-> Para a demonstracao em duas maquinas, troque `HOST` em `src/agent.py` para `0.0.0.0`.
+| Area | O que faz |
+|---|---|
+| Tela | imagem ao vivo do agente (~10 fps em LAN). Clique esquerdo/direito/meio e roda do mouse vao pro agente; clique na tela e digite pra mandar teclas (Ctrl+letra vira combinacao) |
+| Seguranca | agente, versao TLS e cifra, impressao digital do certificado, pinning, autenticacao, fps |
+| Bash | os comandos da tabela abaixo; saida do shell do agente |
+
+### Seguranca (fase 5)
+
+- **TLS 1.3** em todo o canal (`ssl`), certificado autoassinado do agente.
+- **Pinning** (como o `known_hosts` do SSH): o controlador grava o SHA-256 do certificado em
+  `src/known_agents.json` na primeira conexao e recusa se ele mudar.
+- **Autenticacao** (segredo de 8+ caracteres; 2 s de espera apos cada erro) antes de qualquer comando: o agente manda um nonce aleatorio, o controlador
+  responde `HMAC-SHA256(segredo, nonce)`. O segredo nunca trafega; errou, a conexao cai.
+- **Kill switch** no agente: `Ctrl+Shift+F12` (atalho global; teclas injetadas pelo controlador sao
+  ignoradas, so a tecla fisica conta), botao **ENCERRAR AGENTE** na janela de aviso, ou `Ctrl+C`.
+- **Logs:** `src/agent.log` e `src/controller.log`, com data/hora, origem e cada comando.
 
 ## Comandos do controlador
 
@@ -48,6 +68,8 @@ Para encerrar o agente: Ctrl+C no terminal dele.
 | `rolar <n> [h]` | MOUSE_SCROLL | rolagem vertical (e horizontal) |
 | `digitar <texto>` | KEY `texto` | digita o texto |
 | `tecla <combo>` | KEY `combo` | combinacao, ex.: `tecla ctrl+c`, `tecla alt+tab`, `tecla enter` |
+| `print` | SCREENSHOT `png` | salva a tela inteira do agente em `downloads/` |
+| `ajuda` | -- | lista os comandos |
 | `sair` | -- | encerra a sessao |
 | qualquer outra coisa | EXEC | roda no shell do agente, devolve stdout/stderr/codigo |
 
@@ -58,5 +80,17 @@ Para encerrar o agente: Ctrl+C no terminal dele.
 {"id": "<uuid>", "tipo": "comando", "acao": "MOUSE_MOVE", "args": {"x": 840, "y": 410, "abs": true}}
 {"id": "<mesmo uuid>", "tipo": "resposta", "acao": "MOUSE_MOVE", "resultado": {"ok": true, "x": 840, "y": 410}}
 ```
+
+Handshake (dentro do TLS, antes de qualquer comando):
+
+```
+agente      -> {"tipo": "evento",   "acao": "AUTH_DESAFIO", "args": {"nonce": "<64 hex>"}}
+controlador -> {"tipo": "comando",  "acao": "AUTH", "args": {"hmac": "<HMAC-SHA256(segredo, nonce)>"}}
+agente      -> {"tipo": "resposta", "acao": "AUTH", "resultado": {"ok": true}}   (ou ok:false e fecha)
+```
+
+Tela: `SCREENSHOT {"formato": "jpeg"|"png", "qualidade": 55, "largura_max": 1280}` devolve
+`dados` (base64) e `tela_x/tela_y/tela_largura/tela_altura`, usados pra converter o clique na
+imagem em coordenada real do agente. A tela continua e uma sequencia de SCREENSHOTs.
 
 Toda resposta tem `resultado.ok`; quando `false`, `resultado.erro` explica o motivo.

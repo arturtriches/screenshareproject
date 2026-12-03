@@ -1,13 +1,22 @@
-import base64, getpass, os, platform, signal, socket, stat, subprocess, sys, threading
+import base64, getpass, os, platform, signal, socket, ssl, stat, subprocess, sys, threading, time, uuid
 from datetime import datetime
 import psutil
-import input_control
+from pynput import keyboard
+import input_control, screen
 from indicator import Indicator
-from protocol import send_message, recv_message, file_sha256, CHUNK_SIZE
+from protocol import (send_message, recv_message, file_sha256, CHUNK_SIZE, PORT,
+                      new_nonce, check_proof, cert_fingerprint, setup_log)
+from tls_cert import ensure_certificate
 
-HOST = "127.0.0.1"
-PORT = 5000
+HOST = "0.0.0.0"
 EXEC_TIMEOUT = 30
+AUTH_TIMEOUT = 10
+AUTH_FAIL_DELAY = 2
+MIN_SECRET = 8
+KILL_SWITCH = "<ctrl>+<shift>+<f12>"
+QUIET_ACTIONS = {"SCREENSHOT"}
+
+log = setup_log("agent")
 GB = 1024 ** 3
 
 IS_WINDOWS = platform.system() == "Windows"
@@ -155,6 +164,9 @@ def handle_command(command):
                 result = input_control.mouse_click(args.get("botao", "esq"), args.get("duplo", False))
             case "MOUSE_SCROLL":
                 result = input_control.mouse_scroll(args.get("dx", 0), args.get("dy", 0))
+            case "SCREENSHOT":
+                result = screen.screenshot(args.get("formato", "jpeg"), args.get("qualidade", 60),
+                                           args.get("largura_max", 1280))
             case "KEY":
                 if "combo" in args:
                     result = input_control.key_combo(args["combo"])
@@ -178,61 +190,116 @@ def handle_command(command):
         "resultado": result,
     }
 
-def serve_one_controller(conn, addr, indicator):
-    indicator.set_controlled(f"{addr[0]}:{addr[1]}")
+def record(text, console=True):
+    log.info(text)
+    if console:
+        print(text)
+
+
+def authenticate(conn, origin, secret):
+    nonce = new_nonce()
+    send_message(conn, {"id": str(uuid.uuid4()), "tipo": "evento", "acao": "AUTH_DESAFIO", "args": {"nonce": nonce}})
+    reply = recv_message(conn)
+    args = reply.get("args") if isinstance(reply, dict) else None
+    ok = isinstance(args, dict) and reply.get("acao") == "AUTH" and check_proof(secret, nonce, args.get("hmac", ""))
+    result = {"ok": True} if ok else {"ok": False, "erro": "autenticacao recusada"}
+    send_message(conn, {"id": reply.get("id") if isinstance(reply, dict) else None,
+                        "tipo": "resposta", "acao": "AUTH", "resultado": result})
+    record(f"[{origin}] autenticacao {'aceita' if ok else 'RECUSADA'}")
+    if not ok:
+        time.sleep(AUTH_FAIL_DELAY)
+    return ok
+
+
+def serve_one_controller(raw_conn, addr, indicator, tls_context, secret):
+    origin = f"{addr[0]}:{addr[1]}"
+    record(f"[{origin}] conexao recebida")
+    conn = raw_conn
     try:
+        raw_conn.settimeout(AUTH_TIMEOUT)
+        conn = tls_context.wrap_socket(raw_conn, server_side=True)
+        record(f"[{origin}] canal {conn.version()} {conn.cipher()[0]}")
+        if not authenticate(conn, origin, secret):
+            return
+        conn.settimeout(None)
+        indicator.set_controlled(origin)
         while True:
             command = recv_message(conn)
-            if not isinstance(command, dict):
-                raise ValueError("mensagem nao e um objeto JSON")
+            if not isinstance(command, dict) or not isinstance(command.get("args", {}), dict):
+                raise ValueError("mensagem fora do formato do protocolo")
+            action = command.get("acao")
             shown_args = {k: v for k, v in command.get("args", {}).items() if k != "dados"}
-            print(f"recebeu: {command.get('acao')} {shown_args}")
-            response = handle_command(command)
-            send_message(conn, response)
+            record(f"[{origin}] {action} {shown_args}", console=action not in QUIET_ACTIONS)
+            send_message(conn, handle_command(command))
     except (ConnectionError, OSError, ValueError) as e:
-        print(f"sessao finalizada: {e}")
+        record(f"[{origin}] sessao finalizada: {e}")
     finally:
         conn.close()
 
 
-def serve_forever(server, indicator, stop_event):
+def serve_forever(server, indicator, stop_event, tls_context, secret):
     try:
         while not stop_event.is_set():
             try:
                 conn, addr = server.accept()
             except socket.timeout:
                 continue
-            serve_one_controller(conn, addr, indicator)
+            serve_one_controller(conn, addr, indicator, tls_context, secret)
             indicator.set_waiting(f"aguardando controlador na porta {PORT}")
     except OSError as e:
         if not stop_event.is_set():
-            print(f"erro no servidor: {e}")
+            record(f"erro no servidor: {e}")
     finally:
         stop_event.set()
 
 
+def read_secret():
+    secret = os.environ.get("SO_SEGREDO") or getpass.getpass("segredo compartilhado da sessao: ")
+    if len(secret) < MIN_SECRET:
+        sys.exit(f"segredo precisa ter pelo menos {MIN_SECRET} caracteres")
+    return secret
+
+
 def main():
+    secret = read_secret()
+    cert_file, key_file = ensure_certificate()
+    tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls_context.minimum_version = ssl.TLSVersion.TLSv1_3
+    tls_context.load_cert_chain(cert_file, key_file)
+    with open(cert_file) as f:
+        fingerprint = cert_fingerprint(ssl.PEM_cert_to_DER_cert(f.read()))
+
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind((HOST, PORT))
     server.listen()
     server.settimeout(0.5)
-    print(f"escutando na porta {PORT} (Ctrl+C pra sair)")
+    record(f"agente iniciado, escutando em {HOST}:{PORT} (TLS, impressao digital {fingerprint})")
+    print(f"kill switch: Ctrl+Shift+F12, botao na janela de aviso ou Ctrl+C aqui")
 
     stop_event = threading.Event()
-    signal.signal(signal.SIGINT, lambda *_: stop_event.set())
-    if hasattr(signal, "SIGBREAK"):
-        signal.signal(signal.SIGBREAK, lambda *_: stop_event.set())
-    indicator = Indicator(PORT)
 
-    network = threading.Thread(target=serve_forever, args=(server, indicator, stop_event), daemon=True)
+    def kill_switch(reason):
+        if not stop_event.is_set():
+            record(f"kill switch acionado ({reason})")
+        stop_event.set()
+
+    signal.signal(signal.SIGINT, lambda *_: kill_switch("Ctrl+C"))
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, lambda *_: kill_switch("Ctrl+Break"))
+    hotkey = keyboard.GlobalHotKeys({KILL_SWITCH: lambda: kill_switch("Ctrl+Shift+F12")})
+    hotkey.start()
+    indicator = Indicator(PORT, fingerprint, lambda: kill_switch("botao da janela"))
+
+    network = threading.Thread(target=serve_forever, args=(server, indicator, stop_event, tls_context, secret), daemon=True)
     network.start()
     try:
         indicator.run(stop_event)
     finally:
         stop_event.set()
+        hotkey.stop()
         server.close()
-        print("parou")
+        record("agente encerrado")
 
 
 if __name__ == "__main__":
