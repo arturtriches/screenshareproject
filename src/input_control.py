@@ -1,3 +1,4 @@
+import platform
 from pynput.keyboard import Controller as KeyboardController, Key
 from pynput.mouse import Button, Controller as MouseController
 
@@ -34,6 +35,36 @@ def parse_key(name):
     return key
 
 
+if platform.system() == "Windows":
+    import ctypes
+    from ctypes import wintypes
+
+    class _MouseInput(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", wintypes.WPARAM)]
+
+    class _Input(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("mi", _MouseInput)]
+
+    _user32 = ctypes.windll.user32
+    _MOVE_ABSOLUTE = 0x0001 | 0x8000 | 0x4000  # MOVE | ABSOLUTE | VIRTUALDESK
+    _SM_VIRTUAL_X, _SM_VIRTUAL_Y, _SM_VIRTUAL_W, _SM_VIRTUAL_H = 76, 77, 78, 79
+
+    def _set_position(x, y):
+        # SetCursorPos (o que o pynput usa) so teleporta o cursor; com o botao apertado
+        # varios programas nao enxergam isso como arrasto. SendInput gera movimento "de verdade".
+        vx, vy = _user32.GetSystemMetrics(_SM_VIRTUAL_X), _user32.GetSystemMetrics(_SM_VIRTUAL_Y)
+        vw, vh = _user32.GetSystemMetrics(_SM_VIRTUAL_W), _user32.GetSystemMetrics(_SM_VIRTUAL_H)
+        nx = int((x - vx + 0.5) * 65536 / vw)  # centro do pixel, evita erro de arredondamento
+        ny = int((y - vy + 0.5) * 65536 / vh)
+        event = _Input(type=0, mi=_MouseInput(nx, ny, 0, _MOVE_ABSOLUTE, 0, 0))
+        _user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(event))
+        _user32.SetCursorPos(x, y)  # a conversao 0..65535 perde ate 1px; corrige pro pixel exato
+else:
+    def _set_position(x, y):
+        mouse.position = (x, y)
+
+
 def current_position():
     x, y = mouse.position
     return {"x": int(x), "y": int(y)}
@@ -42,7 +73,7 @@ def current_position():
 def mouse_move(x, y, absolute=True):
     x, y = int(x), int(y)
     if absolute:
-        mouse.position = (x, y)
+        _set_position(x, y)
     else:
         mouse.move(x, y)
     return {"ok": True, **current_position()}

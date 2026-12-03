@@ -15,6 +15,7 @@ SPECIAL_KEYS = {
     "Prior": "page_up", "Next": "page_down", "space": "space",
     **{f"F{i}": f"f{i}" for i in range(1, 13)},
 }
+CTRL_MASK = 0x4
 MODIFIERS = {"Control_L", "Control_R", "Shift_L", "Shift_R", "Alt_L", "Alt_R", "Win_L", "Win_R"}
 
 BG, PANEL, FG, ACCENT = "#1e1e1e", "#252526", "#d4d4d4", "#4ec9b0"
@@ -33,6 +34,8 @@ class App:
         self.canvas_size = (960, 600)
         self.fps = 0.0
         self.streaming = True
+        self.pending_move = None
+        self.move_lock = threading.Lock()
 
         root.title("Controlador -- Trabalho de SO")
         root.configure(bg=BG)
@@ -101,7 +104,7 @@ class App:
         bash.grid(row=1, column=0, sticky="nsew")
         self.output = tk.Text(bash, bg="#0c0c0c", fg=FG, font=MONO, wrap="char", insertbackground=FG, bd=0)
         self.output.pack(fill="both", expand=True)
-        self.output.bind("<Key>", lambda e: None if e.state & 0x4 else "break")
+        self.output.bind("<Key>", lambda e: None if e.state & CTRL_MASK else "break")
         self.prompt = tk.Label(bash, bg=PANEL, fg=ACCENT, font=MONO, anchor="w")
         self.prompt.pack(fill="x", pady=(4, 0))
         self.entry = tk.Entry(bash, bg="#0c0c0c", fg=FG, font=MONO, insertbackground=FG)
@@ -133,6 +136,8 @@ class App:
     def select(self, name):
         self.active = self.sessions.get(name)
         self.latest, self.view = None, None
+        with self.move_lock:
+            self.pending_move = None
         self.canvas.delete("all")
         self.refresh_panels()
 
@@ -202,9 +207,20 @@ class App:
 
     def drag(self, event):
         point = self.to_remote(event)
-        # so manda se a fila estiver vazia, senao os movimentos se acumulam e o arrasto atrasa
-        if point and self.tasks.empty():
-            self.send_input(lambda s: s.request("MOUSE_MOVE", {"x": point[0], "y": point[1], "abs": True}))
+        if point is None:
+            return
+        # agrupa os movimentos: so um MOUSE_MOVE na fila por vez, sempre com a posicao mais recente
+        with self.move_lock:
+            queued = self.pending_move is not None
+            self.pending_move = point
+        if not queued:
+            self.send_input(self._flush_move)
+
+    def _flush_move(self, session):
+        with self.move_lock:
+            point, self.pending_move = self.pending_move, None
+        if point:
+            session.request("MOUSE_MOVE", {"x": point[0], "y": point[1], "abs": True})
 
     def scroll(self, event):
         steps = 1 if event.delta > 0 else -1
@@ -213,7 +229,7 @@ class App:
     def key(self, event):
         if event.keysym in MODIFIERS:
             return "break"
-        ctrl = bool(event.state & 0x4)
+        ctrl = bool(event.state & CTRL_MASK)
         if event.keysym in SPECIAL_KEYS or (ctrl and len(event.keysym) == 1):
             combo = (["ctrl"] if ctrl else []) + [SPECIAL_KEYS.get(event.keysym, event.keysym.lower())]
             self.send_input(lambda s: s.request("KEY", {"combo": combo}))

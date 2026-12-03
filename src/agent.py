@@ -232,7 +232,7 @@ def serve_forever(server, indicator, stop_event, tls_context, secret):
             except socket.timeout:
                 continue
             serve_one_controller(conn, addr, indicator, tls_context, secret)
-            indicator.set_waiting(f"aguardando controlador na porta {PORT}")
+            indicator.set_waiting()
     except OSError as e:
         if not stop_event.is_set():
             record(f"erro no servidor: {e}")
