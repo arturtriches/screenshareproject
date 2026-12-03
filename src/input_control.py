@@ -47,19 +47,17 @@ if platform.system() == "Windows":
         _fields_ = [("type", wintypes.DWORD), ("mi", _MouseInput)]
 
     _user32 = ctypes.windll.user32
-    _MOVE_ABSOLUTE = 0x0001 | 0x8000 | 0x4000  # MOVE | ABSOLUTE | VIRTUALDESK
+    _MOVE_ABSOLUTE = 0x0001 | 0x8000 | 0x4000
     _SM_VIRTUAL_X, _SM_VIRTUAL_Y, _SM_VIRTUAL_W, _SM_VIRTUAL_H = 76, 77, 78, 79
 
     def _set_position(x, y):
-        # SetCursorPos (o que o pynput usa) so teleporta o cursor; com o botao apertado
-        # varios programas nao enxergam isso como arrasto. SendInput gera movimento "de verdade".
         vx, vy = _user32.GetSystemMetrics(_SM_VIRTUAL_X), _user32.GetSystemMetrics(_SM_VIRTUAL_Y)
         vw, vh = _user32.GetSystemMetrics(_SM_VIRTUAL_W), _user32.GetSystemMetrics(_SM_VIRTUAL_H)
-        nx = int((x - vx + 0.5) * 65536 / vw)  # centro do pixel, evita erro de arredondamento
+        nx = int((x - vx + 0.5) * 65536 / vw)
         ny = int((y - vy + 0.5) * 65536 / vh)
         event = _Input(type=0, mi=_MouseInput(nx, ny, 0, _MOVE_ABSOLUTE, 0, 0))
         _user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(event))
-        _user32.SetCursorPos(x, y)  # a conversao 0..65535 perde ate 1px; corrige pro pixel exato
+        _user32.SetCursorPos(x, y)
 else:
     def _set_position(x, y):
         mouse.position = (x, y)
@@ -70,8 +68,12 @@ def current_position():
     return {"x": int(x), "y": int(y)}
 
 
-def mouse_move(x, y):
-    _set_position(int(x), int(y))
+def mouse_move(x, y, absolute=True):
+    x, y = int(x), int(y)
+    if absolute:
+        _set_position(x, y)
+    else:
+        mouse.move(x, y)
     return {"ok": True, **current_position()}
 
 
@@ -110,7 +112,7 @@ def key_text(text):
 def key_combo(names):
     if not names:
         return {"ok": False, "erro": "combinacao vazia"}
-    keys = [parse_key(name) for name in names]  # valida tudo antes de apertar qualquer tecla
+    keys = [parse_key(name) for name in names]
     for key in keys:
         keyboard.press(key)
     for key in reversed(keys):
