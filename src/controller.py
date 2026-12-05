@@ -123,7 +123,7 @@ class App:
             try:
                 session = Session(host, secret)
             except Exception as e:
-                self.ui.put(lambda: self.write(f"falha ao conectar em {host}: {e}\n"))
+                self.ui.put(lambda: self.write(f"falha ao conectar em {host}:\n"))
                 return
             self.ui.put(lambda: self.add(session))
         threading.Thread(target=work, daemon=True).start()
@@ -277,7 +277,7 @@ class App:
 
     def _pump(self):
         while not self.ui.empty():
-            self.ui.get()()
+            self.ui.get()
         if self.latest is not None:
             image, meta = self.latest
             self.latest = None

@@ -27,6 +27,7 @@ class Session:
     def __init__(self, host, secret, port=PORT):
         self.host, self.port = host, port
         self.lock = threading.Lock()
+        self.request_lock = threading.Lock()
 
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -63,17 +64,20 @@ class Session:
             log.info(f"[{self.host}:{self.port}] autenticacao recusada")
             raise PermissionError("autenticacao recusada (segredo incorreto)")
 
-    def request(self, action, args):
+def request(self, action, args):
+    command = make_command(action, args)
+    with self.request_lock:
         if action not in QUIET_ACTIONS:
-            log.info(f"[{self.host}:{self.port}] {action} { {k: v for k, v in args.items() if k != 'dados'} }")
-        command = make_command(action, args)
-        with self.lock:
-            send_message(self.sock, command)
-            answer = recv_message(self.sock)
+            log.info(
+                f"[{self.host}:{self.port}] {action} "
+                f"{ {k: v for k, v in args.items() if k != 'dados'} }"
+            )
+        send_message(self.sock, command)
+        answer = recv_message(self.sock)
         if answer.get("id") != command["id"]:
             raise ConnectionError("resposta fora de ordem")
-        return answer["resultado"]
 
+        return answer["resultado"]
     def close(self):
         log.info(f"[{self.host}:{self.port}] sessao encerrada")
         try:
