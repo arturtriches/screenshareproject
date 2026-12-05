@@ -64,20 +64,20 @@ class Session:
             log.info(f"[{self.host}:{self.port}] autenticacao recusada")
             raise PermissionError("autenticacao recusada (segredo incorreto)")
 
-def request(self, action, args):
-    command = make_command(action, args)
-    with self.request_lock:
-        if action not in QUIET_ACTIONS:
-            log.info(
-                f"[{self.host}:{self.port}] {action} "
-                f"{ {k: v for k, v in args.items() if k != 'dados'} }"
-            )
-        send_message(self.sock, command)
-        answer = recv_message(self.sock)
-        if answer.get("id") != command["id"]:
-            raise ConnectionError("resposta fora de ordem")
+    def request(self, action, args):
+        command = make_command(action, args)
+        with self.request_lock:
+            if action not in QUIET_ACTIONS:
+                log.info(
+                    f"[{self.host}:{self.port}] {action} "
+                    f"{ {k: v for k, v in args.items() if k != 'dados'} }"
+                )
+            send_message(self.sock, command)
+            answer = recv_message(self.sock)
+            if answer.get("id") != command["id"]:
+                raise ConnectionError("resposta fora de ordem")
+            return answer["resultado"]
 
-        return answer["resultado"]
     def close(self):
         log.info(f"[{self.host}:{self.port}] sessao encerrada")
         try:
